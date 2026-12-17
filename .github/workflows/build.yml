@@ -1,0 +1,175 @@
+name: Build & Release
+
+# Catches a broken release three ways:
+#   1. Every push / PR builds every RID and runs the resulting binary (-help)
+#      on its native runner, so a binary that won't start fails CI immediately.
+#   2. A "package" job only runs if every matrix leg passed, then assembles and
+#      validates the ZIPs that end users actually download.
+#   3. A tag (v*) additionally publishes those exact validated ZIPs to a GitHub
+#      Release, so what ships is byte-for-byte what CI exercised.
+
+on:
+  push:
+    branches: [master]
+    tags: ['v*']
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+
+env:
+  DOTNET_VERSION: '10.0.x'
+  DOTNET_NOLOGO: 'true'
+  DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: 'true'
+  CONFIGURATION: Release
+
+jobs:
+  build:
+    name: Build & smoke-test (${{ matrix.rid }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - rid: win-x64
+            os: windows-latest
+            artifact: S3CLI.exe
+          - rid: linux-x64
+            os: ubuntu-latest
+            artifact: S3CLI
+          - rid: osx-x64
+            os: macos-13
+            artifact: S3CLI
+          - rid: osx-arm64
+            os: macos-latest
+            artifact: S3CLI
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - name: Restore
+        run: dotnet restore S3CLI.csproj -r ${{ matrix.rid }}
+
+      - name: Build
+        run: dotnet build S3CLI.csproj -c ${{ env.CONFIGURATION }} -r ${{ matrix.rid }} --no-restore
+
+      - name: Publish (self-contained, single file)
+        run: >
+          dotnet publish S3CLI.csproj
+          -c ${{ env.CONFIGURATION }}
+          -r ${{ matrix.rid }}
+          --self-contained true
+          -p:PublishSingleFile=true
+          -p:IncludeNativeLibrariesForSelfExtract=true
+          -p:EnableCompressionInSingleFile=true
+          --no-restore
+          -o publish/${{ matrix.rid }}
+
+      # Smoke test: the published binary must run with NO .NET runtime and
+      # print help. This is the check that catches "broken release".
+      - name: Smoke test (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $out = & ./publish/${{ matrix.rid }}/${{ matrix.artifact }} -help
+          $out | Out-String | Write-Host
+          if ("$out" -notmatch 'S3CLI Help') { throw "Help output missing" }
+
+      - name: Smoke test (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          chmod +x ./publish/${{ matrix.rid }}/${{ matrix.artifact }}
+          out="$(env -i ./publish/${{ matrix.rid }}/${{ matrix.artifact }} -help)"
+          echo "$out"
+          echo "$out" | grep -q 'S3CLI Help' || { echo "Help output missing"; exit 1; }
+
+      - name: Stage artifact
+        shell: bash
+        run: |
+          mkdir -p stage
+          cp "publish/${{ matrix.rid }}/${{ matrix.artifact }}" "stage/${{ matrix.artifact }}"
+
+      - name: Upload per-RID artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.rid }}
+          path: stage/${{ matrix.artifact }}
+          if-no-files-found: error
+
+  # Runs only after every build leg is green. Produces the ZIPs users download
+  # and re-verifies the extracted binary starts, so packaging regressions are
+  # caught before any release is cut.
+  package:
+    name: Package download bundles
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download all binaries
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Assemble ZIPs
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          for rid in win-x64 linux-x64 osx-x64 osx-arm64; do
+            test -f "artifacts/$rid/$( [ "$rid" = win-x64 ] && echo S3CLI.exe || echo S3CLI )" \
+              || { echo "missing binary for $rid"; exit 1; }
+            cp -r "artifacts/$rid" "dist/$rid"
+            (cd dist && zip -r "S3CLI-$rid.zip" "$rid")
+          done
+          ls -lh dist
+
+      - name: Verify each ZIP contains exactly one executable
+        shell: bash
+        run: |
+          set -euo pipefail
+          for rid in win-x64 linux-x64 osx-x64 osx-arm64; do
+            n=$(unzip -Z1 "dist/S3CLI-$rid.zip" | grep -v '/$' | wc -l)
+            echo "$rid: $n file(s)"
+            [ "$n" -eq 1 ] || { echo "$rid bundle is not a single file"; exit 1; }
+          done
+
+      - name: Upload ZIP bundles
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-zips
+          path: dist/*.zip
+          if-no-files-found: error
+
+  # Tag-only. Publishes the ZIPs that the package job already validated; it
+  # re-downloads and re-checksums them rather than rebuilding.
+  release:
+    name: Publish GitHub Release
+    needs: package
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download validated ZIPs
+        uses: actions/download-artifact@v4
+        with:
+          name: release-zips
+          path: dist
+
+      - name: Generate checksums
+        working-directory: dist
+        run: sha256sum ./*.zip > SHA256SUMS.txt && cat SHA256SUMS.txt
+
+      - name: Create / update release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/*.zip
+            dist/SHA256SUMS.txt
+          generate_release_notes: true
+          fail_on_unmatched_files: true

@@ -3,8 +3,6 @@ using Amazon.Runtime.Internal;
 using Amazon.S3;
 using Amazon.S3.Model;
 using Amazon.S3.Transfer;
-using System.Diagnostics;
-using System.Runtime.InteropServices.JavaScript;
 using System.Text;
 
 namespace S3CLI

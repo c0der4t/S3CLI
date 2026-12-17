@@ -5,6 +5,15 @@ This CLI utility can be used in automation systems to upload a given file to an 
 ## 📦 Download
 Download the latest version [here](https://github.com/c0der4t/S3CLI/releases/latest)
 
+Each release ships a self-contained binary — no .NET installation required:
+
+| Platform | Bundle |
+| --- | --- |
+| Windows x64 | `S3CLI-win-x64.zip` → `S3CLI.exe` |
+| Linux x64 | `S3CLI-linux-x64.zip` → `S3CLI` |
+| macOS Intel | `S3CLI-osx-x64.zip` → `S3CLI` |
+| macOS Apple Silicon | `S3CLI-osx-arm64.zip` → `S3CLI` |
+
 ## ⚠️ Security Considerations
 
 - Reference the "Usage" section: The API key and secret is passed to the S3 CLI utility in **PLAIN TEXT**. This is fine for on demand requests, however this presents issues if used in a system that logs the command in plain text as well.
@@ -33,5 +42,5 @@ Download the latest version [here](https://github.com/c0der4t/S3CLI/releases/lat
 
 ## Prerequisites
 
-- This application requires .NET Runtime 8.0. Download it [here](https://download.visualstudio.microsoft.com/download/pr/3980ab0a-379f-44a0-9be6-eaf74c07a3b3/bd1cc6107ff3d8fe0104d30f01339b74/dotnet-runtime-8.0.7-win-x64.exe)
+- **None.** This application is published as a fully self-contained, single-file executable with the .NET 10 runtime bundled in — you do **not** need to install the .NET runtime separately.
 - You must have S3 compatible storage such as Amazon S3 or Wasabi S3
