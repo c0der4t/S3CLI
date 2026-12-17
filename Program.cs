@@ -17,6 +17,8 @@ namespace S3CLI
             string secret = "";
             string filepath = "";
             string s3path = "";
+            string output = "";
+            bool download = false;
 
             int counter = 0;
             foreach (var arg in args)
@@ -41,6 +43,12 @@ namespace S3CLI
                     case "-S3PATH":
                         s3path = args[counter + 1];
                         break;
+                    case "-OUTPUT":
+                        output = args[counter + 1];
+                        break;
+                    case "-DOWNLOAD":
+                        download = true;
+                        break;
                     case "-HELP":
                         Console.Write(generateHelpOutput());
                         return;
@@ -54,6 +62,25 @@ namespace S3CLI
             {
                 Console.WriteLine("URL must include https://");
                 url = "";
+            }
+
+            if (download)
+            {
+                if (string.IsNullOrEmpty(url) || string.IsNullOrEmpty(output))
+                {
+                    Console.WriteLine("Not all parameters were provided. Required: -url, -output\nUse -help for usage");
+                    return;
+                }
+
+                try
+                {
+                    await DownloadFileFromUrl(url, output, key, secret);
+                }
+                catch (Exception e)
+                {
+                    Console.WriteLine($"{e.Message}");
+                }
+                return;
             }
 
             if (!string.IsNullOrEmpty(url) && !string.IsNullOrEmpty(bucket) && !string.IsNullOrEmpty(key) && !string.IsNullOrEmpty(secret))
@@ -158,16 +185,141 @@ namespace S3CLI
 
         }
 
+        private static async Task DownloadFileFromUrl(string fileUrl, string outputPath, string accessKey, string secureKey)
+        {
+            var targetFile = Path.GetFullPath(outputPath);
+            var targetDir = Path.GetDirectoryName(targetFile);
+            if (!string.IsNullOrEmpty(targetDir))
+            {
+                Directory.CreateDirectory(targetDir);
+            }
+
+            var fileName = Path.GetFileName(targetFile);
+
+            var startTime = DateTime.Now;
+            var lastUpdate = DateTime.Now;
+            long totalBytes = 0;
+            long receivedBytes = 0;
+
+            var progress = new Progress<long>(bytes =>
+            {
+                receivedBytes = bytes;
+                var now = DateTime.Now;
+
+                //Prevent excessive updates on screen
+                if ((now - lastUpdate).TotalMilliseconds < 100) return;
+                lastUpdate = now;
+
+                var elapsed = now - startTime;
+                var speed = bytes / Math.Max(elapsed.TotalSeconds, 0.001);
+
+                if (totalBytes > 0)
+                {
+                    var percentComplete = (double)bytes / totalBytes * 100;
+                    var eta = TimeSpan.FromSeconds((totalBytes - bytes) / Math.Max(speed, 0.001));
+
+                    var progressWidth = 30;
+                    var filled = (int)(percentComplete / 100 * progressWidth);
+                    var progressBar = new string('█', filled) + new string('░', progressWidth - filled);
+
+                    Console.Write($"\r[{progressBar}] {percentComplete:F1}% " +
+                                  $"{FormatBytes(bytes)}/{FormatBytes(totalBytes)} " +
+                                  $"({FormatBytes((long)speed)}/s, ETA: {eta:mm\\:ss})");
+                }
+                else
+                {
+                    Console.Write($"\r{FormatBytes(bytes)} ({FormatBytes((long)speed)}/s)");
+                }
+            });
+
+            try
+            {
+                if (!string.IsNullOrEmpty(accessKey) && !string.IsNullOrEmpty(secureKey))
+                {
+                    // Authenticated download of a private object via the AWS SDK.
+                    // The endpoint is the S3 service root; bucket and key are
+                    // derived from the URL path (first segment = bucket).
+                    var uri = new Uri(fileUrl);
+                    var path = uri.AbsolutePath.TrimStart('/');
+                    var slash = path.IndexOf('/');
+                    if (slash < 0)
+                    {
+                        throw new Exception($"Cannot derive bucket/object key from URL: {fileUrl}");
+                    }
+
+                    var bucketName = path.Substring(0, slash);
+                    var objectKey = Uri.UnescapeDataString(path.Substring(slash + 1));
+                    var serviceUrl = $"{uri.Scheme}://{uri.Authority}";
+
+                    var config = new AmazonS3Config { ServiceURL = serviceUrl };
+                    var credentials = new BasicAWSCredentials(accessKey, secureKey);
+                    using var s3Client = new AmazonS3Client(credentials, config);
+
+                    var meta = await s3Client.GetObjectMetadataAsync(bucketName, objectKey);
+                    totalBytes = meta.ContentLength;
+                    Console.WriteLine($"Starting download: {fileName} ({FormatBytes(totalBytes)})");
+
+                    var getRequest = new GetObjectRequest { BucketName = bucketName, Key = objectKey };
+                    using var response = await s3Client.GetObjectAsync(getRequest);
+                    await CopyStreamWithProgress(response.ResponseStream, targetFile, totalBytes, progress);
+                }
+                else
+                {
+                    // Public or presigned URL via a plain HTTPS GET.
+                    using var httpClient = new HttpClient();
+                    using var response = await httpClient.GetAsync(fileUrl, HttpCompletionOption.ResponseHeadersRead);
+                    response.EnsureSuccessStatusCode();
+
+                    totalBytes = response.Content.Headers.ContentLength ?? 0;
+                    Console.WriteLine(totalBytes > 0
+                        ? $"Starting download: {fileName} ({FormatBytes(totalBytes)})"
+                        : $"Starting download: {fileName}");
+
+                    using var contentStream = await response.Content.ReadAsStreamAsync();
+                    await CopyStreamWithProgress(contentStream, targetFile, totalBytes, progress);
+                }
+
+                if (totalBytes > 0)
+                {
+                    var progressWidth = 30;
+                    var progressBar = new string('█', progressWidth);
+                    Console.Write($"\r[{progressBar}] {100:F1}% " +
+                                  $"{FormatBytes(totalBytes)}/{FormatBytes(totalBytes)} " +
+                                  $"({FormatBytes((long)0)}/s, ETA: 00:00)");
+                }
+
+                Console.WriteLine($"\nDownloaded File: {fileName} ({FormatBytes(receivedBytes)}) -> {targetFile}");
+            }
+            catch (Exception downloadException)
+            {
+                throw new Exception($"Download Failed {fileUrl} ({downloadException.Message})");
+            }
+        }
+
+        private static async Task CopyStreamWithProgress(Stream source, string targetFile, long totalBytes, IProgress<long> progress)
+        {
+            await using var destination = new FileStream(targetFile, FileMode.Create, FileAccess.Write, FileShare.None);
+            var buffer = new byte[81920];
+            long totalRead = 0;
+            int read;
+
+            while ((read = await source.ReadAsync(buffer)) > 0)
+            {
+                await destination.WriteAsync(buffer.AsMemory(0, read));
+                totalRead += read;
+                progress.Report(totalRead);
+            }
+        }
+
         private static string generateHelpOutput()
         {
-
             StringBuilder sb = new StringBuilder();
             sb.AppendLine("\n\nS3CLI Help");
             sb.AppendLine("===========================");
-            sb.AppendLine("This CLI utility can be used in automation systems to upload a given file to an S3 bucket");
+            sb.AppendLine("This CLI utility can be used in automation systems to upload a file to an S3 bucket, or download a file from any URL.");
             sb.AppendLine("This is an open source project. See https://github.com/c0der4t/S3CLI");
             sb.AppendLine();
-            sb.AppendLine("Usage:");
+            sb.AppendLine("Usage (upload):");
             sb.AppendLine(".\\S3CLI.exe -bucket testbucket -url \"https://s3.eu-west-1.wasabisys.com\" -key aaaaaaaaaaaaa -secret bbbbbbbbbbbbbb -file \"C:\\temp\\test.txt\" [-s3Path testfolder/]");
             sb.AppendLine("\tbucket\tThe name of the bucket to target in the upload");
             sb.AppendLine("\turl\tThe endpoint of your S3 provider");
@@ -175,6 +327,14 @@ namespace S3CLI
             sb.AppendLine("\tsecret\tThe API secret key for your s3 provider");
             sb.AppendLine("\tfile\tThe full path to the file you would like to upload (folders are not supported yet)");
             sb.AppendLine("\ts3Path\t[OPTIONAL] If you'd like to put the file in a specific location in S3, define it here. This defaults to '/'");
+            sb.AppendLine();
+            sb.AppendLine("Usage (download):");
+            sb.AppendLine(".\\S3CLI.exe -download -url \"https://bucket.s3.eu-west-1.wasabisys.com/path/file.txt\" -output \"C:\\temp\\file.txt\" [-key aaaaaaaaaaaaa -secret bbbbbbbbbbbbbb]");
+            sb.AppendLine("\tdownload\t[REQUIRED] Switch the utility into download mode");
+            sb.AppendLine("\turl\tThe full URL of the file to download (public/presigned, or an S3 URL with -key/-secret)");
+            sb.AppendLine("\toutput\tThe full path of the file to write. Missing parent folders are created automatically");
+            sb.AppendLine("\tkey\t[OPTIONAL] The API user key, required for private S3 objects");
+            sb.AppendLine("\tsecret\t[OPTIONAL] The API secret key, required for private S3 objects");
             sb.AppendLine("\n\n");
             return sb.ToString();
         }
