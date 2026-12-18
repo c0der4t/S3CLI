@@ -7,7 +7,7 @@
     <Nullable>enable</Nullable>
     <AssemblyName>S3CLI</AssemblyName>
     <RootNamespace>S3CLI</RootNamespace>
-    <Version>2.1.0</Version>
+    <Version>2.1.1</Version>
 
     <!-- Self-contained single-file publish: ship one native executable with the
          .NET runtime bundled in, so end users never install a .NET runtime. -->
