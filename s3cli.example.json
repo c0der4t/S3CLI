@@ -1,0 +1,15 @@
+{
+  // Optional S3CLI configuration file. Pass it with:  S3CLI -config s3cli.json ...
+  // Every key is optional; values supplied on the command line always override
+  // anything set here, so you can keep secrets in this file and still tweak
+  // individual values per run.
+  //
+  // Do NOT commit a file containing real credentials. Consider restricting its
+  // permissions (chmod 600) and keeping it out of source control.
+
+  "url": "https://s3.eu-west-1.wasabisys.com",
+  "bucket": "testbucket",
+  "key": "aaaaaaaaaaaaa",
+  "secret": "bbbbbbbbbbbbbb",
+  "s3Path": "testfolder/"
+}

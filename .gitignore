@@ -364,3 +364,8 @@ FodyWeavers.xsd
 
 # Self-contained publish output (see publish.sh)
 dist/
+
+# Local config files may contain credentials; keep the example tracked.
+s3cli.json
+*.s3cli.json
+!s3cli.example.json
