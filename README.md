@@ -11,7 +11,6 @@ Each release ships a self-contained binary — no .NET installation required:
 | --- | --- |
 | Windows x64 | `S3CLI-win-x64.zip` → `S3CLI.exe` |
 | Linux x64 | `S3CLI-linux-x64.zip` → `S3CLI` |
-| macOS Intel | `S3CLI-osx-x64.zip` → `S3CLI` |
 | macOS Apple Silicon | `S3CLI-osx-arm64.zip` → `S3CLI` |
 
 ## ⚠️ Security Considerations

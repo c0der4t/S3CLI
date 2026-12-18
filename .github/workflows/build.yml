@@ -37,9 +37,6 @@ jobs:
           - rid: linux-x64
             os: ubuntu-latest
             artifact: S3CLI
-          - rid: osx-x64
-            os: macos-13
-            artifact: S3CLI
           - rid: osx-arm64
             os: macos-latest
             artifact: S3CLI
@@ -120,7 +117,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
-          for rid in win-x64 linux-x64 osx-x64 osx-arm64; do
+          for rid in win-x64 linux-x64 osx-arm64; do
             test -f "artifacts/$rid/$( [ "$rid" = win-x64 ] && echo S3CLI.exe || echo S3CLI )" \
               || { echo "missing binary for $rid"; exit 1; }
             cp -r "artifacts/$rid" "dist/$rid"
@@ -132,7 +129,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for rid in win-x64 linux-x64 osx-x64 osx-arm64; do
+          for rid in win-x64 linux-x64 osx-arm64; do
             n=$(unzip -Z1 "dist/S3CLI-$rid.zip" | grep -v '/$' | wc -l)
             echo "$rid: $n file(s)"
             [ "$n" -eq 1 ] || { echo "$rid bundle is not a single file"; exit 1; }
