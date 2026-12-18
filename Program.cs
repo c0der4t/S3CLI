@@ -4,6 +4,7 @@ using Amazon.S3;
 using Amazon.S3.Model;
 using Amazon.S3.Transfer;
 using System.Net;
+using System.Reflection;
 using System.Text;
 using System.Text.Json;
 
@@ -63,6 +64,9 @@ namespace S3CLI
                     case "-GENERATECONFIG":
                         generateConfig = true;
                         break;
+                    case "-VERSION":
+                        Console.WriteLine(GetVersion());
+                        return;
                     case "-HELP":
                         Console.Write(generateHelpOutput());
                         return;
@@ -572,6 +576,28 @@ namespace S3CLI
             return JsonSerializer.Serialize(value ?? "", options);
         }
 
+        /// <summary>
+        /// The application version, read from the assembly's informational version
+        /// which MSBuild stamps from the csproj &lt;Version&gt; property. Bump the
+        /// version in S3CLI.csproj and everything (this flag, the assembly, the
+        /// release tag convention) stays in sync from that one place.
+        /// </summary>
+        private static string GetVersion()
+        {
+            var assembly = Assembly.GetExecutingAssembly();
+            var info = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+
+            // The informational version may carry a "+<commit-sha>" suffix from
+            // source-link; strip it so the flag prints a clean "S3CLI 2.1.0".
+            if (!string.IsNullOrEmpty(info))
+            {
+                var plus = info.IndexOf('+');
+                return plus >= 0 ? info.Substring(0, plus) : info;
+            }
+
+            return assembly.GetName().Version?.ToString(3) ?? "unknown";
+        }
+
         private static string generateHelpOutput()
         {
             StringBuilder sb = new StringBuilder();
@@ -579,6 +605,11 @@ namespace S3CLI
             sb.AppendLine("===========================");
             sb.AppendLine("This CLI utility can be used in automation systems to upload a file to an S3 bucket, or download a file from any URL.");
             sb.AppendLine("This is an open source project. See https://github.com/c0der4t/S3CLI");
+            sb.AppendLine();
+            sb.AppendLine("Usage (general):");
+            sb.AppendLine(".\\S3CLI.exe [-version] [-help]");
+            sb.AppendLine("\tversion\tPrint the S3CLI version and exit");
+            sb.AppendLine("\thelp\tPrint this help and exit");
             sb.AppendLine();
             sb.AppendLine("Usage (upload):");
             sb.AppendLine(".\\S3CLI.exe -bucket testbucket -url \"https://s3.eu-west-1.wasabisys.com\" -key aaaaaaaaaaaaa -secret bbbbbbbbbbbbbb -file \"C:\\temp\\test.txt\" [-s3Path testfolder/]");

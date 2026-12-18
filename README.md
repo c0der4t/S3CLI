@@ -26,6 +26,15 @@ Each release ships a self-contained binary — no .NET installation required:
 2. Extract the ZIP file
 3. From a console like CMD / PowerShell, use the CLI command as illustrated below
 
+### Version / Help
+
+    .\S3CLI.exe -version
+    .\S3CLI.exe -help
+
+        version  Print the S3CLI version and exit
+
+        help     Print full usage and exit
+
 ### Upload
 
 .\S3CLI.exe -bucket testbucket -url "https://s3.eu-west-1.wasabisys.com" -key aaaaaaaaaaaaa -secret bbbbbbbbbbbbbb -file "C:\temp\test.txt" [-s3Path testfolder/]
